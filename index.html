@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ouray, Colorado</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: Georgia, 'Times New Roman', serif; background: #1a1410; min-height: 100vh; display: flex; justify-content: center; padding: 28px 16px 40px; }
+#wrap { width: 100%; max-width: 660px; display: flex; flex-direction: column; }
+#hud { background: #100c0a; border-radius: 6px 6px 0 0; padding: 11px 20px; display: flex; align-items: center; border-bottom: 1px solid #2a1e14; }
+#currencies { display: flex; gap: 22px; flex-shrink: 0; }
+.cur { font-family: 'Courier New', monospace; font-size: 11px; letter-spacing: .06em; color: #5c4c3c; white-space: nowrap; }
+.cur b { color: #c89a3a; font-weight: normal; margin-left: 5px; font-size: 12px; }
+#inv { flex: 1; font-family: 'Courier New', monospace; font-size: 10px; color: #4a3c2e; text-align: right; padding-left: 16px; line-height: 1.5; }
+#restart-btn { background: none; border: 1px solid #2e2018; border-radius: 3px; color: #3e2e1e; font-size: 10px; font-family: 'Courier New', monospace; letter-spacing: .08em; padding: 4px 9px; cursor: pointer; margin-left: 14px; flex-shrink: 0; transition: border-color .15s, color .15s; }
+#restart-btn:hover { border-color: #7a5a3a; color: #7a5a3a; }
+#scene-wrap { background: #06040a; display: flex; justify-content: center; align-items: center; padding: 6px 0 4px; border-bottom: 2px solid #1a1208; }
+#scn { display: block; width: 320px; height: 180px; max-width: 100%; image-rendering: pixelated; image-rendering: crisp-edges; image-rendering: -moz-crisp-edges; }
+#story { background: #f8f4ed; padding: 28px 32px 20px; overflow-y: auto; max-height: 42vh; min-height: 140px; }
+.loc { font-family: 'Courier New', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: .18em; color: #b09070; margin-bottom: 16px; }
+#story p { font-size: 15px; line-height: 1.82; color: #2a1a0e; margin-bottom: 14px; }
+#story p:last-child { margin-bottom: 0; }
+#story p em { color: #5a3e22; font-style: italic; }
+#story p strong { font-weight: bold; color: #1a0e08; }
+.result { border-left: 3px solid #b87030; padding-left: 15px; color: #5a3018 !important; margin-top: 18px !important; font-style: italic; }
+#choices { background: #ede8df; border-radius: 0 0 6px 6px; padding: 14px 20px 20px; display: flex; flex-direction: column; gap: 7px; border-top: 1px solid #d8d0c4; }
+.btn { background: #f8f4ed; border: 1px solid #c8b898; border-radius: 3px; padding: 10px 15px; font-family: Georgia, serif; font-size: 14px; line-height: 1.4; color: #2a1a0e; cursor: pointer; text-align: left; transition: background .12s, border-color .12s; }
+.btn:hover { background: #ece4d4; border-color: #9a6a3a; }
+.btn:active { background: #e4d8c4; }
+.btn.nav { color: #5a2e08; }
+.btn.nav::before { content: '↗  '; font-size: 11px; opacity: .7; }
+.btn.act::before { content: '·  '; color: #9a8878; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <header id="hud">
+    <div id="currencies">
+      <span class="cur">JEEP BUCKS <b id="jb">5</b></span>
+      <span class="cur">OLD SCRIP <b id="os">0</b></span>
+      <span class="cur">HOT TOKENS <b id="ht">2</b></span>
+    </div>
+    <div id="inv"></div>
+    <button id="restart-btn" onclick="restart()">restart</button>
+  </header>
+  <div id="scene-wrap">
+    <canvas id="scn" width="160" height="90"></canvas>
+  </div>
+  <div id="story"></div>
+  <div id="choices"></div>
+</div>
+<script>
+// STATE
+let jeep_bucks,old_scrip,hot_tokens;
+let has_mine_artifact,has_quartz,has_mushroom,has_headlamp,has_map,has_carabiner,has_photograph,has_note;
+let passage_open,dog_room,visit_count;
+let denny_helped,mine_tour_done,soaked,katja_challenge_done,gerald_bet_done,victor_met;
+let quartz_sold,mushroom_sold,box_canyon_prize,soledad_photo_done;
+let currentRoom='intro',pendingText='',navigating=false;
+function initState(){
+  jeep_bucks=5;old_scrip=0;hot_tokens=2;
+  has_mine_artifact=has_quartz=has_mushroom=has_headlamp=has_map=has_carabiner=has_photograph=has_note=false;
+  passage_open=false;dog_room=2;visit_count=0;
+  denny_helped=mine_tour_done=soaked=katja_challenge_done=gerald_bet_done=victor_met=false;
+  quartz_sold=mushroom_sold=box_canyon_prize=soledad_photo_done=false;
+}
+
+// PIXEL ART ENGINE
+const scn=document.getElementById('scn');
+const c=scn.getContext('2d');
+c.imageSmoothingEnabled=false;
+function px(x,y,w,h,col){c.fillStyle=col;c.fillRect(x,y,w,h);}
+function tr(x1,y1,x2,y2,x3,y3,col){c.fillStyle=col;c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.lineTo(x3,y3);c.closePath();c.fill();}
+
+// shared scene elements
+function canyonWalls(){
+  px(0,0,24,90,'#6a2c10');px(20,0,6,90,'#8a3e1c');px(26,30,3,60,'#b05828');
+  px(131,30,3,60,'#b05828');px(134,0,6,90,'#8a3e1c');px(136,0,24,90,'#6a2c10');
+}
+function daySky(){
+  px(0,0,160,90,'#4878b8');px(26,0,108,30,'#6898cc');px(26,20,108,10,'#88b8dc');
+}
+function mountains(){
+  tr(30,30,52,10,74,30,'#3c2818');tr(42,30,52,10,62,22,'#5a3828');px(49,11,6,3,'#c0d8e8');
+  tr(70,30,90,16,110,30,'#3c2818');tr(80,30,90,16,100,24,'#5a3828');px(87,17,6,3,'#c0d8e8');
+  tr(100,30,118,20,136,30,'#3c2818');tr(110,30,118,20,126,26,'#5a3828');px(115,21,5,3,'#c0d8e8');
+}
+function nightSky(){
+  px(0,0,160,90,'#060e1c');
+  for(let i=0;i<160;i+=2){const my=(i*0.32+6)|0;if(my<52)px(i,my,2,5,'#0e1a30');}
+  for(let i=0;i<90;i++){
+    const sx=(i*47+31)%160,sy=(i*53+17)%52,br=(i*29)%10;
+    if(br<2)px(sx,sy,2,2,'#f0f0c0');
+    else if(br<5)px(sx,sy,1,1,'#c8c890');
+    else px(sx,sy,1,1,'#888860');
+  }
+  px(32,7,2,2,'#ffffff');px(88,11,2,2,'#ffffff');px(124,5,2,2,'#fffff0');
+  px(54,18,2,2,'#e8e8ff');px(142,22,2,2,'#e8e8e0');
+}
+
+// scenes
+function sceneIntro(){
+  px(0,0,160,90,'#5888c8');px(0,22,160,10,'#80b0dc');
+  tr(0,30,22,8,44,30,'#3c2818');tr(12,30,22,8,32,22,'#5a3828');
+  tr(44,30,72,4,100,30,'#3c2818');tr(58,30,72,4,86,18,'#5a3828');px(69,5,8,4,'#c8e0f0');
+  tr(100,30,124,16,148,30,'#3c2818');tr(112,30,124,16,136,24,'#5a3828');px(121,17,6,3,'#c8e0f0');
+  px(0,30,160,32,'#4e7040');px(0,52,160,10,'#607848');
+  px(0,62,160,28,'#8a7458');px(58,62,44,28,'#9a8468');
+  for(let x=60;x<100;x+=4)px(x,62,2,28,'#786450');
+  px(30,34,28,16,'#c09058');px(102,36,26,14,'#d0a868');
+  px(38,24,24,12,'#e0c070');px(40,25,20,4,'#2a1808');px(40,30,8,4,'#2a1808');
+  px(62,32,4,6,'#7a5028');
+}
+function scene1(){
+  daySky();canyonWalls();mountains();
+  px(26,72,108,18,'#8a7058');
+  for(let x=28;x<134;x+=8){px(x,72,6,5,'#7a6048');px(x+4,78,6,5,'#706040');}
+  px(28,32,30,40,'#c89858');tr(28,32,43,20,58,32,'#a07838');
+  px(32,38,10,12,'#88b8d4');px(33,39,8,10,'#a8d0e8');
+  px(62,24,36,48,'#d09868');tr(62,24,80,13,98,24,'#b07040');
+  px(66,34,12,14,'#88b8d4');px(67,35,10,12,'#a8d0e8');
+  px(82,34,10,14,'#88b8d4');px(83,35,8,12,'#a8d0e8');
+  px(72,58,14,14,'#180c04');
+  px(102,34,30,38,'#7a9050');tr(102,34,117,22,132,34,'#608040');
+  px(106,40,10,12,'#88b0a8');px(107,41,8,10,'#a8ccc4');
+}
+function scene2(){
+  daySky();canyonWalls();
+  px(28,26,104,36,'#c8a870');tr(28,26,80,14,132,26,'#a88040');
+  px(26,26,4,36,'#b89858');px(130,26,4,36,'#b89858');
+  for(let i=0;i<3;i++){const wx=42+i*30;px(wx,32,14,16,'#88b8d8');px(wx+1,33,12,14,'#a8d0e8');}
+  px(28,62,104,16,'#4898c8');px(34,63,92,8,'#78b8e0');px(54,64,52,4,'#a8d4f0');
+  px(28,60,104,4,'#c0d8e4');
+  for(let x=38;x<130;x+=14){px(x,52,3,10,'#d0eef8');px(x+5,48,2,12,'#e0f4fc');}
+  px(26,78,108,12,'#8a7058');
+}
+function scene3(){
+  daySky();canyonWalls();
+  px(28,18,104,64,'#7a3020');
+  for(let y=24;y<82;y+=6)px(28,y,104,1,'#5a2018');
+  for(let x=32;x<130;x+=14)for(let y=20;y<82;y+=12)px(x,y,1,6,'#5a2018');
+  px(54,18,54,64,'#9a4830');
+  for(let i=0;i<4;i++){const wx=34+i*24;tr(wx,32,wx+8,24,wx+16,32,'#88a0c0');px(wx,32,16,20,'#88b0d0');px(wx+1,33,14,12,'#a8c8e0');}
+  px(66,60,28,22,'#180c04');tr(66,60,80,52,94,60,'#281408');
+  px(68,58,24,4,'#c8a050');
+  px(62,80,36,4,'#b89060');px(58,82,44,4,'#a07848');
+  px(52,24,56,8,'#c09050');px(54,25,52,6,'#e0c070');px(56,27,28,2,'#2a1808');
+}
+function scene4(){
+  px(0,0,160,90,'#5a2010');
+  px(0,0,56,90,'#501c0c');px(48,0,8,90,'#8a3e18');px(54,12,4,78,'#c05a28');
+  px(102,12,4,78,'#c05a28');px(104,0,8,90,'#8a3e18');px(108,0,52,90,'#501c0c');
+  px(58,0,44,16,'#78a8cc');px(60,10,40,6,'#a0c8e0');
+  px(78,0,14,82,'#d8f0f8');px(80,0,10,72,'#e8f8ff');px(82,4,6,62,'#ffffff');
+  px(58,74,44,16,'#a0d4ec');px(64,76,32,8,'#c0e8f4');
+  for(let x=60;x<104;x+=6)px(x,66,4,10,'#d8f0fc');
+  px(50,34,18,4,'#6a5040');px(50,38,18,4,'#7a6050');px(50,34,4,42,'#6a5040');
+  for(let y=36;y<78;y+=8)px(64,y,2,6,'#9a8060');
+}
+function scene5(){
+  px(0,0,160,90,'#5888c8');px(0,0,160,30,'#70a8d8');
+  tr(0,30,20,18,40,30,'#4a3020');tr(10,30,20,18,30,26,'#604030');
+  tr(110,30,130,20,150,30,'#4a3020');
+  for(let x=0;x<68;x+=14){
+    tr(x,36,x+7,18,x+14,36,'#1e3c14');tr(x+2,28,x+7,16,x+12,28,'#2a5020');
+    tr(x+4,24,x+7,14,x+10,24,'#366028');px(x+5,72,4,18,'#2a1808');
+  }
+  px(96,16,22,68,'#b8dce8');px(100,16,14,62,'#d0ecf4');px(104,16,6,56,'#e8f6fc');
+  px(92,12,30,10,'#8a8090');
+  px(0,76,160,14,'#7a6848');
+  px(52,66,32,16,'#8a9098');px(54,68,28,12,'#9aa0a8');
+  for(let x=130;x<160;x+=14){
+    tr(x,36,x+7,18,x+14,36,'#1e3c14');tr(x+2,28,x+7,16,x+12,28,'#2a5020');
+  }
+}
+function scene6(){
+  px(0,0,160,90,'#2a1808');
+  px(0,0,160,18,'#9898a0');
+  for(let x=0;x<160;x+=10)px(x,0,1,18,'#7a7a82');
+  for(let y=0;y<18;y+=6)px(0,y,160,1,'#7a7a82');
+  for(let x=5;x<160;x+=10)for(let y=3;y<18;y+=6)px(x,y,2,2,'#b8b8c0');
+  px(0,18,160,72,'#3c2010');
+  for(let y=22;y<80;y+=10)px(0,y,160,2,'#2a1408');
+  px(16,22,8,12,'#d89028');px(134,22,8,12,'#d89028');
+  px(18,24,4,8,'#f0c050');px(136,24,4,8,'#f0c050');
+  px(0,28,160,8,'#4a2c10');
+  for(let x=16;x<144;x+=10){
+    const h=6+((x*7)%8);
+    const col=['#a03820','#1a6030','#c09020','#204868','#8a4818','#702030'][(x/10|0)%6];
+    px(x,28-h,7,h,col);px(x+1,27-h,5,3,'#d0c090');
+  }
+  px(0,68,160,6,'#7a4c20');px(0,73,160,3,'#9a6830');px(0,76,160,14,'#4a2c10');
+  px(130,20,24,48,'#5a3c18');px(132,22,20,44,'#2a1808');
+  px(134,24,16,16,'#c8b870');px(141,28,2,8,'#2a1808');px(138,33,8,2,'#2a1808');
+  px(132,42,20,22,'#3a2410');
+  for(let x=16;x<126;x+=24){px(x,36,16,12,'#a09080');px(x+1,37,14,10,'#c0b090');}
+}
+function scene7(){
+  px(0,0,160,90,'#4878b8');px(0,0,160,30,'#6898cc');
+  px(0,30,55,60,'#5a4030');px(105,30,55,60,'#5a4030');
+  for(let y=34;y<90;y+=8){px(0,y,55,2,'#483020');px(105,y,55,2,'#483020');}
+  px(0,40,55,12,'#6a4030');px(0,52,55,10,'#7a5038');px(0,62,55,10,'#583828');
+  px(105,40,55,12,'#6a4030');px(105,52,55,10,'#7a5038');px(105,62,55,10,'#583828');
+  px(55,30,50,60,'#180c04');
+  tr(55,30,55,90,35,90,'#3a2818');tr(105,30,105,90,125,90,'#3a2818');
+  px(62,82,36,4,'#1c5888');px(66,84,28,4,'#2878b8');
+  for(let y=30;y<82;y+=2)px(70,y,1,1,'#c0a060');
+  px(30,46,16,10,'#8a6040');px(112,54,16,10,'#8a6040');
+}
+function scene8(){
+  daySky();
+  px(0,22,160,68,'#6b3818');
+  for(let y=26;y<90;y+=8)px(0,y,160,2,'#5a2c10');
+  px(0,22,160,12,'#7a4020');px(0,34,160,14,'#8a5028');px(0,48,160,14,'#6a3418');px(0,62,160,28,'#5a2c14');
+  px(28,28,64,56,'#180c04');tr(28,28,60,12,92,28,'#281408');px(30,14,60,16,'#1e1008');
+  px(26,26,8,58,'#6a4020');px(90,26,8,58,'#6a4020');px(26,26,72,8,'#5a3418');
+  px(34,36,56,48,'#100804');
+  px(92,72,68,3,'#5a5050');px(92,79,68,3,'#5a5050');
+  for(let x=92;x<160;x+=8)px(x,72,2,10,'#7a6858');
+  px(106,62,34,16,'#4a3820');px(108,64,30,8,'#2a1808');
+  px(104,76,8,4,'#3a3030');px(130,76,8,4,'#3a3030');
+  for(let x=0;x<160;x+=18)tr(x,22,x+9,12,x+18,22,'#2a4018');
+}
+function scene9(){
+  nightSky();
+  px(0,52,160,38,'#0c1420');
+  tr(0,52,18,42,36,52,'#0a1018');tr(20,52,44,38,68,52,'#0a1018');
+  tr(50,52,72,44,94,52,'#0a1018');tr(80,52,96,48,112,52,'#0a1018');
+  tr(100,52,120,46,140,52,'#0a1018');tr(130,52,148,48,160,52,'#0a1018');
+  px(0,58,160,32,'#060e18');
+  for(let x=26;x<134;x+=16){
+    const h=8+((x*3)%12);px(x,74-h,12,h,'#0a1420');
+    if(x%32<16)px(x+2,76-h,4,4,'#d0900a');else px(x+6,76-h,4,4,'#d89020');
+  }
+  px(60,62,40,6,'#1c2e40');px(64,58,32,6,'#18283a');
+}
+function sceneEnd(){
+  nightSky();canyonWalls();
+  c.fillStyle='#f0f0d8';c.beginPath();c.arc(80,14,8,0,Math.PI*2);c.fill();
+  c.fillStyle='#0e1828';c.beginPath();c.arc(84,12,4,0,Math.PI*2);c.fill();
+  px(28,36,30,36,'#1a1008');tr(28,36,43,24,58,36,'#120c06');
+  px(62,28,36,44,'#1a1008');tr(62,28,80,16,98,28,'#120c06');
+  px(102,38,30,34,'#1a1008');tr(102,38,117,26,132,38,'#120c06');
+  px(34,44,8,10,'#c8c060');px(36,45,4,8,'#e0d870');
+  px(68,38,10,12,'#c8c060');px(83,38,8,12,'#c0b850');
+  px(26,72,108,18,'#2a2018');
+  for(let x=28;x<134;x+=8){px(x,72,6,5,'#241c14');px(x+4,78,6,5,'#1e1810');}
+  px(74,72,10,4,'#3a3028');
+}
+
+// character sprites
+function sprDenny(x,y){
+  px(x+2,y,8,3,'#8a5828');px(x,y+3,12,2,'#a07030');
+  px(x+3,y+5,6,5,'#c87848');px(x+4,y+8,4,1,'#8a4020');
+  px(x+1,y+10,10,6,'#783018');px(x+2,y+10,3,2,'#c07838');px(x+6,y+11,3,2,'#c07838');
+  px(x+9,y+12,6,2,'#a07838');px(x+13,y+11,4,4,'#b89040');
+  px(x+2,y+16,3,4,'#4a3018');px(x+7,y+16,3,4,'#4a3018');
+}
+function sprMarge(x,y){
+  px(x+2,y,8,4,'#a09880');
+  px(x+3,y+4,6,5,'#c87848');
+  px(x+1,y+9,10,7,'#7898b0');px(x+3,y+9,6,3,'#c0c0c0');
+  px(x+3,y+16,3,4,'#405870');px(x+7,y+16,3,4,'#405870');
+}
+function sprHendricks(x,y){
+  px(x,y,12,5,'#c8a840');px(x+2,y,8,3,'#d8b850');tr(x,y+5,x+6,y,x+12,y+5,'#b89830');
+  px(x+3,y+5,6,5,'#c87848');px(x+4,y+8,4,1,'#602010');
+  px(x+2,y+10,8,6,'#b09858');
+  px(x+3,y+16,3,4,'#907838');px(x+7,y+16,3,4,'#907838');
+}
+function sprSoledad(x,y){
+  px(x+2,y,8,4,'#2a1808');px(x,y+2,2,6,'#3a2410');px(x+10,y+2,2,6,'#3a2410');
+  px(x+3,y+4,6,5,'#c87848');
+  px(x+8,y+5,5,4,'#1a1a1a');px(x+9,y+6,3,2,'#404040');px(x+11,y+4,2,3,'#888888');
+  px(x+1,y+9,10,7,'#8a2018');px(x+2,y+9,3,2,'#c04020');px(x+6,y+10,3,2,'#c04020');
+  px(x+3,y+16,3,4,'#4a3020');px(x+7,y+16,3,4,'#4a3020');
+}
+function sprVictor(x,y){
+  px(x+1,y,10,4,'#d0c8b0');px(x,y+2,2,8,'#c0b8a0');px(x+11,y+2,2,8,'#c0b8a0');
+  px(x+3,y+4,6,5,'#9a5a28');
+  px(x+2,y+9,8,6,'#3a2810');
+  px(x,y+13,12,4,'#4a3820');px(x+2,y+15,4,3,'#2a1808');px(x+7,y+15,4,3,'#2a1808');
+}
+function sprGerald(x,y){
+  px(x+2,y,8,3,'#3a2010');
+  px(x+3,y+3,6,5,'#c87848');
+  px(x+3,y+7,6,3,'#2a1408');px(x+4,y+7,4,2,'#5a3018');
+  px(x+2,y+10,8,12,'#1a1008');px(x+4,y+10,4,8,'#e0d8c8');
+}
+function sprKatja(x,y){
+  px(x+2,y,8,4,'#d84820');px(x+1,y+2,10,3,'#c03818');
+  px(x+3,y+4,6,5,'#c87848');
+  px(x+1,y+9,10,6,'#e86020');px(x+3,y+10,4,2,'#f08040');
+  px(x+2,y+14,2,5,'#8a6820');px(x+8,y+14,2,5,'#8a6820');
+  px(x+4,y+16,4,3,'#4a3818');
+}
+function sprClyde(x,y){
+  px(x+1,y,10,5,'#d8c020');px(x,y+3,12,2,'#c8b018');
+  px(x+3,y+5,6,5,'#c87848');px(x+4,y+8,4,2,'#9a6030');
+  px(x+1,y+10,10,7,'#607080');px(x+3,y+10,6,3,'#404050');
+  px(x+3,y+17,3,3,'#506070');px(x+7,y+17,3,3,'#506070');
+}
+function sprMarmot(x,y){
+  px(x+1,y,2,3,'#a85c18');px(x+8,y,2,3,'#a85c18');
+  px(x+2,y+2,7,5,'#c87830');px(x+3,y+3,5,4,'#b86820');px(x+4,y+5,2,1,'#100804');
+  px(x,y+6,11,7,'#b86820');px(x+2,y+6,7,6,'#c87830');
+  px(x+10,y+5,4,5,'#d08838');
+  px(x+2,y+12,3,2,'#a85c18');px(x+7,y+12,3,2,'#a85c18');
+}
+
+const SCENES={intro:sceneIntro,room_1:scene1,room_2:scene2,room_3:scene3,room_4:scene4,room_5:scene5,room_6:scene6,room_7:scene7,room_8:scene8,room_9:scene9,end_game:sceneEnd};
+const CHARS={room_1:()=>sprDenny(36,52),room_2:()=>sprMarge(26,42),room_3:()=>sprHendricks(55,36),room_4:()=>sprSoledad(52,20),room_5:()=>sprVictor(56,56),room_6:()=>sprGerald(68,44),room_7:()=>sprKatja(28,14),room_8:()=>sprClyde(50,50)};
+const ROOM_NUM={room_1:1,room_2:2,room_3:3,room_4:4,room_5:5,room_6:6,room_7:7,room_8:8,room_9:9};
+const MARMOT_XY={room_1:[112,60],room_2:[110,64],room_3:[98,48],room_4:[70,58],room_5:[82,60],room_6:[90,46],room_7:[86,36],room_8:[88,58],room_9:[110,52]};
+function drawScene(){
+  c.clearRect(0,0,160,90);
+  if(SCENES[currentRoom])SCENES[currentRoom]();
+  if(CHARS[currentRoom])CHARS[currentRoom]();
+  const rn=ROOM_NUM[currentRoom];
+  if(rn&&dog_room===rn&&MARMOT_XY[currentRoom]){
+    const[mx,my]=MARMOT_XY[currentRoom];sprMarmot(mx,my);
+  }
+}
+
+// UTILITIES
+function moveDog(){
+  visit_count++;
+  if(visit_count%3===0)dog_room=Math.floor(Math.random()*9)+1;
+}
+function petDog(){
+  const roll=Math.floor(Math.random()*10)+1;
+  const intro="You crouch down to Marmot\u2019s level. He is a large ginger dog of indeterminate breed, with a worn collar tag that reads: <em>MARMOT. IF LOST, I AM NOT.</em><br><br>";
+  let out='';
+  switch(roll){
+    case 1:jeep_bucks++;out="You scratch behind his ears and a coin pings off the cobblestone. A Jeep Buck, dislodged from his collar tag. <em>(Jeep Bucks: "+jeep_bucks+")</em>";break;
+    case 2:has_quartz=true;out="Marmot deposits a piece of rose quartz at your feet with enormous ceremony, then sits back looking very pleased with himself. <em>(You have a piece of rose quartz.)</em>";break;
+    case 3:has_mushroom=true;out="Marmot produces, from somewhere, a dried porcini mushroom. He sets it on your boot. You pick it up. <em>(A porcini mushroom. Marge at the hot springs will want this.)</em>";break;
+    case 4:out="Marmot\u2019s entire back half wags. He licks your nose exactly once. Nothing material is exchanged, but something is replenished.";break;
+    case 5:hot_tokens++;out="Marmot shakes his whole body and a Hot Token flies out of his fur. You catch it. <em>(Hot Tokens: "+hot_tokens+")</em>";break;
+    case 6:has_note=true;out="Marmot brings you a folded piece of paper. Slightly damp. It reads: <strong>YOU\u2019RE DOING GREAT.</strong> You keep it.";break;
+    case 7:out="Marmot sits directly on your feet. He is heavier than he looks. He does this for three full minutes. Your feet are the warmest they\u2019ve been since you arrived in this canyon.";break;
+    case 8:old_scrip++;out="Marmot sneezes. An Old Scrip note flutters to the ground. You grab it before the wind takes it. <em>(Old Scrip: "+old_scrip+")</em>";break;
+    case 9:out="Marmot drops a stick at your feet. Sits. Stares. You throw it. Marmot watches it land with serene disinterest. Does not fetch it. Looks back at you with an expression that is neither amusement nor reproach but something more considered than both.";break;
+    default:out="Marmot rolls onto his back. All four paws in the air. The belly revealed is catastrophically fluffy. You rub it for longer than planned. He makes a sound like a small diesel engine running on contentment.";
+  }
+  return intro+out;
+}
+function invText(){
+  const i=[];
+  if(has_mine_artifact)i.push('\u2666 Galena ore');
+  if(has_quartz)i.push('\u2666 Rose quartz');
+  if(has_mushroom)i.push('\u2666 Porcini');
+  if(has_headlamp)i.push('\u2666 Headlamp');
+  if(has_map)i.push('\u2666 Gerald\u2019s map');
+  if(has_carabiner)i.push('\u2666 Carabiner');
+  if(has_photograph)i.push('\u2666 Photograph');
+  if(has_note)i.push('\u2666 The note');
+  return i.join('  ');
+}
+
+// ROOMS
+const rooms={
+intro:()=>({loc:'San Juan Mountains \u00b7 Ouray, Colorado',desc:[
+  'The sign at the canyon entrance has been there since 1972 and reads: WELCOME TO OURAY, THE SWITZERLAND OF\u2014 and then the post snapped in the 2019 avalanche and nobody has fixed it yet.',
+  'The canyon closes around you. Volcanic red. A specific Colorado blue sky that seems too saturated to be natural. Elevation: 7,792 feet. Population: 920.',
+  'Three economies run here simultaneously. Jeep Bucks: the tourist currency. Old Scrip: paper certificates from the Bachelor-Syracuse Mine\u2019s private ledger. Hot Tokens: the hot springs economy, which runs on geothermal water and the understanding that soaking is medicine.',
+  'You arrive with 5 Jeep Bucks, 0 Old Scrip, and 2 Hot Tokens. Somewhere in town, a dog is waiting.',
+],choices:[{label:'Enter town',cls:'nav',fn:()=>go('room_1')}]}),
+
+room_1:()=>{
+  const desc=['You are on 7th Avenue \u2014 the main street, the only street of consequence. Victorian storefronts painted the colors of faded candy run north on both sides: an 1880s Main Street that survived because the mountains made it too expensive to tear down and replace with something worse. On the corner, a man in a battered Stetson plays a four-string banjo with a seriousness that borders on liturgical.'];
+  if(dog_room===1)desc.push('Marmot is here, sitting in a patch of afternoon sun on the warm asphalt. His tail thumps once in greeting.');
+  return{loc:'7th Avenue, Ouray',desc,choices:[
+    {label:'Pet Marmot',cls:'act',show:()=>dog_room===1,fn:()=>act(petDog())},
+    {label:denny_helped?'Nod at Denny':'Talk to the banjo player',cls:'act',fn:()=>{
+      if(!denny_helped){jeep_bucks+=2;denny_helped=true;act('\u201cShady Grove,\u201d you say. He looks up, squinting. \u201cYou know it?\u201d You say more or less. He hands you the banjo, adjusts the capo, and you play through the chorus twice while a small crowd forms and disperses. He splits the case money without ceremony \u2014 two Jeep Bucks \u2014 and goes straight back to playing. That\u2019s Denny. <em>(Jeep Bucks: '+jeep_bucks+')</em>');}
+      else act('Two fingers raised off the neck without stopping. The song continues.');
+    }},
+    {label:'Go north',cls:'nav',fn:()=>go('room_2')},
+    {label:'Sit on the bench and watch the mountains',cls:'act',fn:()=>act('The bench is warm. The mountains do not move. You understand, in a small and exact way, why people stay.')},
+  ]};
+},
+
+room_2:()=>{
+  const desc=['The Ouray Hot Springs Pool anchors the north end of town \u2014 a complex of geothermal pools fed by the volcanic heat that makes this canyon livable. Steam rises even in July. Here the canyon opens enough for roads to branch: east toward Box Canyon Falls, west toward Cascade Falls, north into the upper town\u2019s Victorian grid, south back down 7th Avenue. Marge works the entrance booth, sixty years old, with the specific calm of someone who has spent her career near hot water.'];
+  if(dog_room===2)desc.push('Marmot is here, lying in the steam near Marge\u2019s booth, looking like a minor deity on a rest day.');
+  return{loc:'Ouray Hot Springs',desc,choices:[
+    {label:'Pet Marmot',cls:'act',show:()=>dog_room===2,fn:()=>act(petDog())},
+    {label:'Soak in the hot springs \u2014 2 Hot Tokens',cls:'act',show:()=>hot_tokens>=2&&!soaked,fn:()=>{hot_tokens-=2;soaked=true;hot_tokens++;act('Marge takes your tokens and gives you a locker key and a towel that has been washed several hundred times. The water is 104 degrees and smells of sulfur and something older. You float on your back looking at the canyon walls and the strip of sky between them. An hour passes differently than it does anywhere else. Marge refunds one token. \u201cFirst time is partially on us.\u201d <em>(Hot Tokens: '+hot_tokens+')</em>');}},
+    {label:'Float in the pool again \u2014 2 Hot Tokens',cls:'act',show:()=>soaked&&hot_tokens>=2,fn:()=>{hot_tokens-=2;act('The second time, you know where the hot water enters from below, and you find it and stay there. <em>(Hot Tokens: '+hot_tokens+')</em>');}},
+    {label:'Try to get back in the pool',cls:'act',show:()=>soaked&&hot_tokens<2,fn:()=>act('Marge holds up two fingers. \u201cTokens first.\u201d')},
+    {label:'Buy Hot Tokens from Marge \u2014 2 JB \u2192 3 HT',cls:'act',show:()=>jeep_bucks>=2,fn:()=>{jeep_bucks-=2;hot_tokens+=3;act('She slides three tokens across the counter without looking up. You slide two Jeep Bucks back. Nobody speaks. The steam continues. <em>(JB: '+jeep_bucks+'  HT: '+hot_tokens+')</em>');}},
+    {label:'Sell Marge the porcini mushroom \u2014 2 HT',cls:'act',show:()=>has_mushroom&&!mushroom_sold,fn:()=>{has_mushroom=false;hot_tokens+=2;mushroom_sold=true;act('She examines the mushroom, does not ask where it came from, and hands over two tokens. <em>(Hot Tokens: '+hot_tokens+')</em>');}},
+    {label:'Go north',cls:'nav',fn:()=>go('room_3')},{label:'Go south',cls:'nav',fn:()=>go('room_1')},
+    {label:'Go east',cls:'nav',fn:()=>go('room_4')},{label:'Go west',cls:'nav',fn:()=>go('room_5')},
+  ]};
+},
+
+room_3:()=>{
+  const desc=['The Ouray County Museum occupies the former St. Joseph\u2019s Miners\u2019 Hospital, built 1887. The brick is the color of old blood. Inside: display cases holding drilling bits, assay certificates, photographs of the Chinese laborers who blasted the roads out of this canyon, and a topographic map of the tunnel system connecting every mine above town. Professor Hendricks runs the place from behind a desk covered in uncatalogued field notes, wearing a pith helmet he does not acknowledge or explain.'];
+  if(passage_open)desc.push('A section of shelving on the north wall has swung aside, revealing the entrance to a rough-cut tunnel. Cold mine air breathes through it steadily.');
+  if(dog_room===3)desc.push('Marmot has gotten inside somehow and is sitting in the Victorian bonnets exhibit, looking entirely at home.');
+  return{loc:'Ouray County Museum',desc,choices:[
+    {label:'Pet Marmot',cls:'act',show:()=>dog_room===3,fn:()=>act(petDog())},
+    {label:'Show Professor Hendricks the galena ore',cls:'act',show:()=>has_mine_artifact&&!passage_open,fn:()=>{passage_open=true;has_mine_artifact=false;act('Hendricks takes the ore and holds it under his lamp. He turns it for nearly a full minute. \u201cBachelor shaft. Lower level. Nineteen-ought-three. I know this vein.\u201d He crosses to the topographic map. \u201cThere is supposed to be a sealed passage running from the lower shaft north under the hospital. Sealed in 1921.\u201d He pulls a concealed lever. The shelf swings open. \u201cWell,\u201d he says. \u201cIt isn\u2019t sealed anymore.\u201d <em>(The passage between the museum and the mine is now open.)</em>');}},
+    {label:'Enter the tunnel to the mine',cls:'nav',show:()=>passage_open,fn:()=>{pendingText=has_headlamp?'The tunnel is 47 degrees. Old Clyde\u2019s headlamp cuts twelve meters ahead. Iron-stained walls, 1903 drill marks visible at the corners. The museum drops away behind you. The mine opens ahead.':'The tunnel is 47 degrees and mostly dark. You keep one hand on the wall and move carefully. The museum falls away. The mine opens ahead.';go('room_8');}},
+    {label:'Show Hendricks the rose quartz \u2014 trade for 2 Old Scrip',cls:'act',show:()=>has_quartz&&!quartz_sold,fn:()=>{has_quartz=false;old_scrip+=2;quartz_sold=true;act('\u201cSan Juan variety. Not commercial quality, but mineralogically interesting.\u201d He produces two Old Scrip notes \u2014 the museum\u2019s currency for \u201csignificant contributions to regional knowledge.\u201d <em>(Old Scrip: '+old_scrip+')</em>');}},
+    {label:'Ask Hendricks about the tunnel system',cls:'act',fn:()=>act('He unfolds an 1908 survey map and talks for thirty-five minutes about hydraulic mining, silver extraction economics, the 1896 fire that destroyed half the county records, and three distinct geological layers that tell the history of the San Juan volcanic field. You know considerably more than you expected to want to.')},
+    {label:'Go north',cls:'nav',fn:()=>go('room_6')},{label:'Go south',cls:'nav',fn:()=>go('room_2')},
+  ]};
+},
+
+room_4:()=>{
+  const desc=['Box Canyon cuts east into the cliff at a geologically improbable angle. The falls drop 285 feet through a slot so narrow the sound becomes a physical pressure you feel in your chest before you properly hear it. The walkway clings to the canyon wall with cheerful confidence. Soledad is on the upper platform, photographing the falls with the focus of someone who has been in Ouray six weeks longer than she planned and shows no signs of leaving.'];
+  if(dog_room===4)desc.push('Marmot is here, sitting near the railing on the upper platform, apparently unbothered by the exposure. He has been here before. He is fine.');
+  return{loc:'Box Canyon Falls',desc,choices:[
+    {label:'Pet Marmot',cls:'act',show:()=>dog_room===4,fn:()=>act(petDog())},
+    {label:'Have Soledad take your photograph \u2014 3 JB',cls:'act',show:()=>jeep_bucks>=3&&!soledad_photo_done,fn:()=>{jeep_bucks-=3;has_photograph=true;soledad_photo_done=true;act('She frames you against the falls for seven minutes, adjusting your position twice. A thermal printer in her bag produces a 4\u00d76. You look, in it, like someone who arrived here for a reason. <em>(Jeep Bucks: '+jeep_bucks+'. You have the photograph.)</em>');}},
+    {label:'Search the lower west wall',cls:'act',show:()=>!box_canyon_prize,fn:()=>{if(has_map){old_scrip+=2;box_canyon_prize=true;act('Gerald\u2019s map marks something at the base of the lower west wall. Behind the safety railing, under forty years of mineral deposit: a USGS survey marker from 1983. Behind it, a card: <em>FINDER KEEPS THE SCRIP.</em> Behind the card, two Old Scrip notes, waterproofed and sealed since the day they were placed. <em>(Old Scrip: '+old_scrip+')</em>');}else act('You search the lower wall without knowing exactly what you\u2019re looking for. A more detailed map of this canyon might help you find it.');}},
+    {label:'Stand and listen to the falls',cls:'act',fn:()=>act('You stop the ongoing conversation inside your head and just listen. It takes about four minutes before the falls are louder than your thoughts. Then a little longer before the competition stops entirely.')},
+    {label:'Go west',cls:'nav',fn:()=>go('room_2')},{label:'Stay here',cls:'act',fn:()=>act('')},
+  ]};
+},
+
+room_5:()=>{
+  const desc=['The trail to Cascade Falls climbs west out of town through pine forest and past houses with deep porches and split-wood stacks. The falls are 150 feet of snowmelt over pale granite \u2014 honest and unspectacular, which is a kind of distinction. On the boulder at the base, as he has been every day since 1987, sits Victor Yellowhorse: seventy-two, Ute, moved to Ouray after his wife died, and holder of specific views about the quality of silence in this particular canyon.'];
+  if(dog_room===5)desc.push('Marmot is here. Victor nods at Marmot. Marmot nods back, in the way dogs nod, which is to say he sits with more intention than before.');
+  return{loc:'Cascade Falls Trail',desc,choices:[
+    {label:'Pet Marmot',cls:'act',show:()=>dog_room===5,fn:()=>act(petDog())},
+    {label:'Sit with Victor Yellowhorse',cls:'act',show:()=>!victor_met,fn:()=>{hot_tokens++;victor_met=true;act('You sit on the rock next to him without saying anything. Neither does he. The falls speak for a while.<br><br>After twenty minutes he says: \u201cThe water doesn\u2019t know it\u2019s beautiful.\u201d<br><br>After another ten: \u201cMost things worth knowing, you have to wait for.\u201d<br><br>When you stand to leave he presses a Hot Token into your hand. \u201cFor the pool. It helps.\u201d <em>(Hot Tokens: '+hot_tokens+')</em>');}},
+    {label:'Sit with Victor again',cls:'act',show:()=>victor_met,fn:()=>act('You sit. He acknowledges your presence with a slight adjustment of his posture. After a while: \u201cThe dog found you, I see.\u201d You nod. He seems satisfied by this information.')},
+    {label:'Attempt the falls traverse',cls:'act',fn:()=>{if(has_carabiner)act('With the carabiner and a rope from your pack, you work up the left side of the falls hand over hand. Victor watches from below without apparent concern. You touch the top. The view is more mountains, going further than the ones you can see from town. Victor says \u201cMm\u201d when you come back down, which you understand as high praise.');else act('The granite is cold and wet and your shoes are not adequate. You make it about twelve feet before reconsidering. Victor does not comment, which is in its way kinder than commenting.');}},
+    {label:'Go east',cls:'nav',fn:()=>go('room_2')},{label:'Stay here',cls:'act',fn:()=>act('')},
+  ]};
+},
+
+room_6:()=>{
+  const desc=['The Beaumont Hotel has been open since 1887 \u2014 \u201cOpen Every Year But One,\u201d reads the lobby sign, the exception being 1918, which the current management prefers not to elaborate on. Pressed tin ceilings. A grandfather clock that chimes three minutes late. Gerald behind the mahogany bar: sixty-one years old, mustache architecturally unchanged since 1979, holder of the considered view that the Ouray he grew up in and the Ouray that currently exists are politely related strangers.'];
+  if(dog_room===6)desc.push('Marmot has gotten behind the bar somehow and is sitting beside Gerald, who appears to regard this as completely normal.');
+  return{loc:'The Beaumont Hotel',desc,choices:[
+    {label:'Pet Marmot',cls:'act',show:()=>dog_room===6,fn:()=>act(petDog())},
+    {label:'Bet Gerald on the year the hotel clock was last calibrated',cls:'act',show:()=>!gerald_bet_done,fn:()=>{jeep_bucks+=3;gerald_bet_done=true;act('\u201c1987,\u201d he says, without hesitation. \u201cI do it myself every ten years and then forget the date.\u201d You say: 1983. He goes to a ledger under the bar and turns pages for a while. A longer while. \u201c\u2026Nineteen-eighty-three,\u201d he reads, without inflection. He puts three Jeep Bucks on the bar. The clock chimes, three minutes late. <em>(Jeep Bucks: '+jeep_bucks+')</em>');}},
+    {label:'Order a cold Ouray Pale Ale \u2014 2 JB',cls:'act',show:()=>jeep_bucks>=2,fn:()=>{jeep_bucks-=2;act('Gerald sets it down without ceremony. It tastes like elevation tastes \u2014 a little thinner, lighter, gone faster than expected. <em>(Jeep Bucks: '+jeep_bucks+')</em>');}},
+    {label:'Buy Gerald\u2019s hand-drawn map \u2014 3 JB',cls:'act',show:()=>jeep_bucks>=3&&!has_map,fn:()=>{jeep_bucks-=3;has_map=true;act('He produces it from a drawer: a detailed map of the canyon\u2019s mine system and Box Canyon, drawn on the back of a hotel invoice in confident pencil. \u201cDon\u2019t lose it. I\u2019ve made that thing eight times.\u201d <em>(Jeep Bucks: '+jeep_bucks+'. You have Gerald\u2019s map.)</em>');}},
+    {label:'Show Gerald the photograph Soledad took of you',cls:'act',show:()=>has_photograph,fn:()=>{jeep_bucks++;has_photograph=false;act('He studies it for a moment. \u201cBox Canyon. Upper platform.\u201d He looks at your expression. \u201cFirst time at the top?\u201d You confirm it. He puts a Jeep Buck on the bar. \u201cIt shows. In a good way.\u201d He hangs it on the wall behind the bar, next to eleven others. <em>(Jeep Bucks: '+jeep_bucks+'. The photograph is on Gerald\u2019s wall.)</em>');}},
+    {label:'Ask Gerald about the missing year',cls:'act',fn:()=>act('He polishes a glass for a while before answering. \u201cThe flu came up the canyon in November 1918. Eleven people in town died. We turned the dining room into a ward.\u201d He sets the glass down. \u201cSome things you don\u2019t put in the brochure.\u201d')},
+    {label:'Go north',cls:'nav',fn:()=>go('room_9')},{label:'Go south',cls:'nav',fn:()=>go('room_3')},
+    {label:'Go east',cls:'nav',fn:()=>go('room_8')},{label:'Go west',cls:'nav',fn:()=>go('room_7')},
+  ]};
+},
+
+room_7:()=>{
+  const desc=['The Ouray Ice Park occupies the Uncompahgre Gorge south of town \u2014 200 vertical feet of city-maintained ice formed each winter by a network of fire hydrants bolted to the gorge walls. In summer the bare rock shows through: limestone and schist, vertical and old and indifferent. Katja is here regardless of season. She is German, thirty-five, funded by a Munich outdoor company to exist here and photograph herself on vertical surfaces. The funding runs out in six weeks. She seems entirely unconcerned by this.'];
+  if(dog_room===7)desc.push('Marmot is sitting at the edge of the gorge looking down with comfortable authority. He has been here before. He is fine. This is not up for discussion.');
+  return{loc:'Ouray Ice Park',desc,choices:[
+    {label:'Pet Marmot',cls:'act',show:()=>dog_room===7,fn:()=>act(petDog())},
+    {label:'Buy a carabiner from Katja \u2014 4 JB',cls:'act',show:()=>jeep_bucks>=4&&!has_carabiner,fn:()=>{jeep_bucks-=4;has_carabiner=true;act('She hands one off her rack \u2014 a locking biner, German engineering, small enough to pocket. \u201cDon\u2019t use it for anything important,\u201d she says. Then: \u201cOr do. That is what they are for.\u201d <em>(Jeep Bucks: '+jeep_bucks+'. You have a carabiner.)</em>');}},
+    {label:'Buy Katja\u2019s German chocolate \u2014 1 JB',cls:'act',show:()=>jeep_bucks>=1,fn:()=>{jeep_bucks--;act('Ritter Sport marzipan, from her jacket pocket. You eat it at the edge of the gorge. It tastes of somewhere else and is better for being eaten here. <em>(Jeep Bucks: '+jeep_bucks+')</em>');}},
+    {label:'Attempt the low traverse on the gorge wall',cls:'act',show:()=>!katja_challenge_done,fn:()=>{jeep_bucks+=2;katja_challenge_done=true;act('Twelve feet off the ground, on a series of small ledges. You make it three-quarters of the way before your forearms file a formal complaint. Katja watches without comment until you drop. \u201cYour footwork. Not your arms.\u201d She hands you back your deposit and adds one Jeep Buck. \u201cFor trying it without knowing how it ends.\u201d <em>(Jeep Bucks: '+jeep_bucks+')</em>');}},
+    {label:'Try the traverse again',cls:'act',show:()=>katja_challenge_done,fn:()=>act('You remember what she said about footwork. You make it further this time. Not all the way. But further. Katja watches. Does not say anything. This also feels like something.')},
+    {label:'Ask Katja about winter at the Ice Park',cls:'act',fn:()=>act('\u201cThe whole gorge is ice. Twenty meters sometimes. People come from Innsbruck, from Chamonix, from Yosemite. Six weeks of cold air that does not move.\u201d She looks at the bare summer rock. \u201cIt smells like iron and the inside of a cave. I prefer it to anywhere I\u2019ve been. I do not entirely know why.\u201d')},
+    {label:'Go east',cls:'nav',fn:()=>go('room_6')},{label:'Stay here',cls:'act',fn:()=>act('')},
+  ]};
+},
+
+room_8:()=>{
+  const desc=['The Bachelor-Syracuse Mine has been running tours since 1983, which Old Clyde \u2014 who has given every one of them \u2014 will tell you is practically yesterday. The mine produced silver and gold from 1882 until the last run in 1983, and the ore car still rolls on narrow-gauge track into the mountain at a constant 47 degrees, which never changes. Old Clyde stands at the entrance in a hardhat that fits him as though it grew there.'];
+  if(passage_open)desc.push('In the lower shaft, the door that nobody opened between 1921 and today stands ajar. Cold museum air moves through it steadily.');
+  if(dog_room===8)desc.push('Marmot is here. Old Clyde greets him by name without breaking stride: \u201cMorning, Marmot.\u201d This is apparently his greeting regardless of time of day.');
+  return{loc:'Bachelor-Syracuse Mine',desc,choices:[
+    {label:'Pet Marmot',cls:'act',show:()=>dog_room===8,fn:()=>act(petDog())},
+    {label:'Take the mine tour with Old Clyde \u2014 free',cls:'act',show:()=>!mine_tour_done,fn:()=>{mine_tour_done=true;has_mine_artifact=true;old_scrip+=3;act('Hardhat on. Ore car in. The mountain is 47 degrees \u2014 he mentions this twice. The walls are dark with iron stain. He shows you the 1903 drill marks, the silver vein running north-northwest at seven degrees, the tool hooks that have held the same tools since 1898.<br><br>In the lower shaft he pauses at a sealed door. \u201cCave-in, 1921. Two men went in on a Tuesday afternoon and didn\u2019t come out. By the time we opened it to look, there was nothing to find. We sealed it and we left it.\u201d<br><br>Coming out into sunlight he gives you a chunk of galena ore and three Old Scrip notes from the mine\u2019s private currency system. <em>(Old Scrip: '+old_scrip+'. You have the galena ore.)</em>');}},
+    {label:'Buy a headlamp from Old Clyde \u2014 2 Old Scrip',cls:'act',show:()=>old_scrip>=2&&!has_headlamp,fn:()=>{old_scrip-=2;has_headlamp=true;act('He produces one from a wooden box \u2014 a 1978 cap lamp, converted to LED by someone who knew exactly what they were doing. It illuminates twelve meters of whatever you point it at. <em>(Old Scrip: '+old_scrip+'. You have the headlamp.)</em>');}},
+    {label:'Ask Old Clyde more about the sealed door',cls:'act',show:()=>mine_tour_done,fn:()=>act('\u201cWe opened it once in 1985 to have another look. Nothing there. Stone. Air. The same 47 degrees.\u201d He pauses. \u201cTwo men went in on a Tuesday. That is the whole of what I know. Some things in a mine, you seal and you leave sealed.\u201d')},
+    {label:'Go through the tunnel to the museum',cls:'nav',show:()=>passage_open,fn:()=>{pendingText=has_headlamp?'You duck through the unsealed door. The headlamp makes it clear: iron-stained walls, old drill scars, two hundred meters of honest stone. You come up through Hendricks\u2019 shelving unit. \u201cBoth directions work,\u201d he says. \u201cI checked this morning.\u201d':'You duck through the unsealed door. Mostly dark. Hand on the wall. One careful foot in front of the other. You come up through Professor Hendricks\u2019 shelving unit. \u201cBoth directions work,\u201d he says.';go('room_3');}},
+    {label:'Go west',cls:'nav',fn:()=>go('room_6')},{label:'Stay here',cls:'act',fn:()=>act('')},
+  ]};
+},
+
+room_9:()=>{
+  const desc=['The Amphitheater sits at 9,500 feet on the south rim, reached by the switchback road the locals call \u201cthe corkscrew.\u201d The canyon walls drop 1,700 feet from where you stand. Below, Ouray appears as a small coherent thing \u2014 a pocket watch face with its own steam, its own lights, the hot springs and the Beaumont clock tower and the thin glint of the mine track and the two waterfalls catching what is left of the day. The Milky Way is beginning. This is the thing nobody who grew up near streetlights is ever quite prepared for.'];
+  if(dog_room===9)desc.push('Marmot is here. You do not know how he arrived ahead of you. His tail sweeps the pine needles in slow arcs.');
+  return{loc:'Amphitheater Campground \u00b7 9,500 ft',desc,choices:[
+    {label:'Pet Marmot',cls:'act',show:()=>dog_room===9,fn:()=>act(petDog())},
+    {label:'Watch the sunset from the rim',cls:'nav',fn:()=>{pendingText='The sun goes down behind the peaks and the canyon fills with shadow from the bottom up, like a glass being poured. The last light stays on the red walls for twenty minutes longer than seems fair, then goes. The stars come in with authority.';go('end_game');}},
+    {label:'Stay here in the dark',cls:'act',fn:()=>act('')},
+  ]};
+},
+
+end_game:()=>{
+  const desc=['You watch the Milky Way rotate over the canyon.','At this altitude it is not a smear but a structure \u2014 cold light with depth and architecture, originating long before there were mountains here to catch it.','After a while you walk back down the corkscrew road into town.','Marge is closing the hot springs. Denny has packed the banjo. Gerald is wiping down the bar, the clock running three minutes late. Old Clyde locked the mine gate at dusk. Victor went home to wherever home is.','Marmot is asleep on the warm asphalt of 7th Avenue, in the same patch of sun that must by now be moonlight.'];
+  if(has_note)desc.push('You still have the note. <strong>YOU\u2019RE DOING GREAT.</strong>');
+  desc.push('You drive back down the canyon the way you came. The broken sign is still broken. It says: WELCOME TO OURAY, THE SWITZERLAND OF\u2014');
+  return{loc:'',desc,choices:[{label:'Return to Ouray',cls:'nav',fn:()=>go('room_1')}]};
+},
+};
+
+// ENGINE
+function go(room){
+  navigating=true;currentRoom=room;
+  if(room!=='intro'&&room!=='end_game')moveDog();
+  render();navigating=false;
+}
+function act(text){pendingText=text;render();}
+function render(){
+  const{loc,desc,choices}=rooms[currentRoom]();
+  document.getElementById('jb').textContent=jeep_bucks;
+  document.getElementById('os').textContent=old_scrip;
+  document.getElementById('ht').textContent=hot_tokens;
+  document.getElementById('inv').textContent=invText();
+  drawScene();
+  const storyEl=document.getElementById('story');
+  let html='';
+  if(loc)html+='<div class="loc">'+loc+'</div>';
+  html+=desc.map(p=>'<p>'+p+'</p>').join('');
+  if(pendingText){html+='<p class="result">'+pendingText+'</p>';pendingText='';}
+  storyEl.innerHTML=html;
+  storyEl.scrollTop=navigating?0:storyEl.scrollHeight;
+  const choicesEl=document.getElementById('choices');
+  choicesEl.innerHTML='';
+  choices.filter(ch=>!ch.show||ch.show()).forEach(ch=>{
+    const btn=document.createElement('button');
+    btn.className='btn '+ch.cls;btn.textContent=ch.label;btn.onclick=ch.fn;
+    choicesEl.appendChild(btn);
+  });
+}
+function restart(){initState();currentRoom='intro';pendingText='';navigating=false;render();}
+initState();render();
+</script>
+</body>
+</html>
